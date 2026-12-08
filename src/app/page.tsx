@@ -2,6 +2,23 @@
 import { useEffect, useState } from "react";
 import { createClient } from "@supabase/supabase-js";
 
+const MESES = ["Ene","Feb","Mar","Abr","May","Jun","Jul","Ago","Sep","Oct","Nov","Dic"];
+function formatoHora12(hora24: string) {
+  const [h, m] = hora24.split(":").map(Number);
+  const ampm = h < 12 ? "AM" : "PM";
+  return `${h%12||12}:${String(m).padStart(2,"0")} ${ampm}`;
+}
+function formatoFechaCorta(fechaISO: string) {
+  const [y, mo, d] = fechaISO.split("-").map(Number);
+  return `${String(d).padStart(2,"0")}-${MESES[mo-1]}`;
+}
+function esHoraComida(barbero: string, hora: string) {
+  const [h, m] = hora.split(":").map(Number);
+  const minutos = h*60+m;
+  if (barbero.toLowerCase().includes("jorge")) return minutos >= 900 && minutos < 1000;
+  return minutos >= 900 && minutos < 960;
+}
+
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL as string,
   (process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) as string
