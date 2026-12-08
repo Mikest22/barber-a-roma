@@ -1,87 +1,228 @@
-'use client'
-import { useEffect, useState } from 'react'
-import { createClient } from '@supabase/supabase-js'
-const supabase = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL as string, (process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) as string)
-type Barbero = { id: number; nombre: string; especialidad: string; pin: string; es_dueno: boolean }
-type Servicio = { id: number; barbero: string; nombre: string; precio_adulto: number; precio_nino: number; duracion_min: number; activo: boolean }
-type Cita = { id: number; barbero: string; servicio: string; tipo: string; fecha: string; hora: string; nombre: string; whatsapp: string; estado: string }
-type Horario = { id: number; barbero: string; dia: string; trabaja: boolean; hora_inicio: string; hora_fin: string; intervalo_min: number }
-const DIAS = ['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo']
-function aMin(h: string){ const p=h.split(':'); return parseInt(p[0])*60+parseInt(p[1]) }
-function deMin(m: number){ const h=Math.floor(m/60); const mi=m%60; return String(h).padStart(2,'0')+':'+String(mi).padStart(2,'0') }
-function fechaDia(d: Date){ return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0') }
-export default function Home(){
-  const [barberos,setBarberos]=useState<Barbero[]>([])
-  const [servicios,setServicios]=useState<Servicio[]>([])
-  const [citas,setCitas]=useState<Cita[]>([])
-  const [horarios,setHorarios]=useState<Horario[]>([])
-  const [barberoSel,setBarberoSel]=useState('Jorge')
-  const [tipo,setTipo]=useState('Adulto')
-  const [servicioSel,setServicioSel]=useState('')
-  const [diaSel,setDiaSel]=useState(fechaDia(new Date()))
-  const [horaSel,setHoraSel]=useState('')
-  const [nombre,setNombre]=useState('')
-  const [whatsapp,setWhatsapp]=useState('')
-  const [mensaje,setMensaje]=useState('')
-  const [mostrarForm,setMostrarForm]=useState(false)
-  const [modoBarbero,setModoBarbero]=useState(false)
-  const [loginBarbero,setLoginBarbero]=useState('')
-  const [pinInput,setPinInput]=useState('')
-  const [logueado,setLogueado]=useState<Barbero|null>(null)
-  const [tab,setTab]=useState('citas')
-  const [dias,setDias]=useState<{fecha:string;etiqueta:string;diaNombre:string}[]>([])
-  const [nuevoServicio,setNuevoServicio]=useState({nombre:'',adulto:'',nino:'',duracion:'40'})
-  const [nuevoBarbero,setNuevoBarbero]=useState({nombre:'',especialidad:'Cortes y Fades',pin:'1111'})
-  const [nuevoPin,setNuevoPin]=useState('')
-  useEffect(()=>{ const l=[]; for(let i=0;i<7;i++){ const d=new Date(); d.setDate(d.getDate()+i); const nombres=['Domingo','Lunes','Martes','Miércoles','Jueves','Viernes','Sábado']; l.push({fecha:fechaDia(d),etiqueta:String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'),diaNombre:nombres[d.getDay()]}) } setDias(l) },[])
-  async function cargar(){ const b=await supabase.from('barberos').select('*').order('id'); if(b.data) setBarberos(b.data as Barbero[]); const s=await supabase.from('servicios').select('*').eq('activo',true).order('id'); if(s.data) setServicios(s.data as Servicio[]); const c=await supabase.from('citas').select('*').order('id',{ascending:false}); if(c.data) setCitas(c.data as Cita[]); const h=await supabase.from('horarios').select('*'); if(h.data) setHorarios(h.data as Horario[]) }
-  useEffect(()=>{ cargar() },[])
-  function serviciosDe(b:string){ return servicios.filter(s=>s.barbero===b) }
-  function horarioDe(b:string, diaNombre:string){ return horarios.find(h=>h.barbero===b && h.dia===diaNombre) }
-  function horasPara(b:string, fecha:string, diaNombre:string){ const hor=horarioDe(b,diaNombre); if(!hor || !hor.trabaja) return []; const ini=aMin(hor.hora_inicio||'09:00'); const fin=aMin(hor.hora_fin||'21:00'); const paso=hor.intervalo_min||40; const l=[]; for(let m=ini;m<=fin;m+=paso) l.push(deMin(m)); return l }
-  function nombreOcupado(b:string, fecha:string, hora:string){ const c=citas.find(x=>x.barbero===b && x.fecha===fecha && x.hora===hora && x.estado!=='rechazada'); return c?c.nombre:'' }
-  async function solicitar(){ if(!servicioSel||!diaSel||!horaSel||!nombre||!whatsapp){ setMensaje('Falta servicio, día, hora, nombre y WhatsApp'); return } const {error}=await supabase.from('citas').insert([{barbero:barberoSel,servicio:servicioSel,tipo,fecha:diaSel,hora:horaSel,nombre,whatsapp,estado:'pendiente'}]); if(error){ setMensaje('Error: '+error.message); return } setMensaje('Cita solicitada con '+barberoSel+', espera confirmación'); setNombre(''); setWhatsapp(''); setHoraSel(''); setMostrarForm(false); cargar() }
-  function entrar(){ const b=barberos.find(x=>x.nombre===loginBarbero); if(b && b.pin===pinInput){ setLogueado(b); setMensaje(''); setNuevoPin(b.pin) } else setMensaje('Contraseña incorrecta') }
-  async function aprobar(id:number){ await supabase.from('citas').update({estado:'aprobada'}).eq('id',id); cargar() }
-  async function rechazar(c:Cita){ await supabase.from('citas').update({estado:'rechazada'}).eq('id',c.id); cargar() }
-  async function borrarTodasCitas(){ if(!confirm('¿Borrar todas las citas de prueba?')) return; await supabase.from('citas').delete().neq('id',0); cargar() }
-  async function cambiarServicio(id:number, campo:string, valor:any){ await supabase.from('servicios').update({[campo]:valor}).eq('id',id); cargar() }
-  async function borrarServicio(id:number){ await supabase.from('servicios').update({activo:false}).eq('id',id); cargar() }
-  async function agregarServicio(barbero:string){ if(!nuevoServicio.nombre||!nuevoServicio.adulto) return; await supabase.from('servicios').insert([{barbero,nombre:nuevoServicio.nombre,precio_adulto:parseInt(nuevoServicio.adulto),precio_nino:parseInt(nuevoServicio.nino||'100'),duracion_min:parseInt(nuevoServicio.duracion||'40'),activo:true}]); setNuevoServicio({nombre:'',adulto:'',nino:'',duracion:'40'}); cargar() }
-  async function vaciarServicios(barbero:string){ if(!confirm('¿Vaciar todos los servicios de '+barbero+'?')) return; await supabase.from('servicios').update({activo:false}).eq('barbero',barbero); cargar() }
-  async function cambiarHorario(id:number, campo:string, valor:any){ await supabase.from('horarios').update({[campo]:valor}).eq('id',id); cargar() }
-  async function agregarBarbero(){ if(!nuevoBarbero.nombre) return; await supabase.from('barberos').insert([{nombre:nuevoBarbero.nombre,especialidad:nuevoBarbero.especialidad,pin:nuevoBarbero.pin,es_dueno:false}]); setNuevoBarbero({nombre:'',especialidad:'Cortes y Fades',pin:'1111'}); cargar() }
-  async function cambiarBarbero(id:number, campo:string, valor:any){ await supabase.from('barberos').update({[campo]:valor}).eq('id',id); cargar() }
-  async function borrarBarbero(id:number){ await supabase.from('barberos').delete().eq('id',id); cargar() }
-  async function cambiarMiPin(){ if(!logueado) return; await supabase.from('barberos').update({pin:nuevoPin}).eq('id',logueado.id); setMensaje('Contraseña cambiada'); cargar() }
-  const diaActual=dias.find(d=>d.fecha===diaSel)
-  const horas=horasPara(barberoSel,diaSel,diaActual?.diaNombre||'')
-  const servicioObj=servicios.find(s=>s.nombre===servicioSel && s.barbero===barberoSel)
-  const precioMostrado=servicioObj?(tipo==='Adulto'?servicioObj.precio_adulto:servicioObj.precio_nino):0
-  const citasVisibles=logueado?.es_dueno?citas:citas.filter(c=>c.barbero===logueado?.nombre)
-  return (<div style={{background:'#050505',color:'white',minHeight:'100vh',padding:'12px 10px 40px',fontFamily:'Georgia, serif'}}><div style={{maxWidth:580,margin:'0 auto',border:'1px solid #2a2a2a',borderRadius:22,padding:'22px 18px 28px',background:'radial-gradient(ellipse at top, #3a0000 0%, #0a0a0a 65%, #050505 100%)'}}>
-  <div style={{textAlign:'center'}}><div style={{fontSize:22,color:'#FF1A1A'}}>✦</div><div style={{fontSize:14,letterSpacing:'0.3em',marginTop:8}}>BARBERÍA</div><h1 style={{fontSize:52,letterSpacing:'0.2em',margin:'4px 0',color:'#FF1A1A',lineHeight:1}}>ROMA</h1><div style={{display:'flex',alignItems:'center',gap:14,justifyContent:'center'}}><div style={{height:1,background:'#FF1A1A',flex:1,maxWidth:90}}/><div style={{fontSize:12,letterSpacing:'0.4em'}}>BARBER SHOP</div><div style={{height:1,background:'#FF1A1A',flex:1,maxWidth:90}}/></div><p style={{fontSize:11,opacity:0.6,letterSpacing:2}}>AGENDADOR DE CITAS</p></div>
-  {mensaje && <p style={{textAlign:'center',marginTop:14,background:'#222',padding:10,borderRadius:10,fontFamily:'sans-serif',fontSize:14}}>{mensaje}</p>}
-  {!modoBarbero && (<div style={{marginTop:20}}>
-    <h2 style={{fontSize:12,letterSpacing:3,textAlign:'center',fontFamily:'sans-serif',opacity:0.8}}>ELIGE TU BARBERO</h2>
-    <div style={{display:'flex',gap:8,justifyContent:'center',flexWrap:'wrap',fontFamily:'sans-serif'}}>{barberos.map(b=>(<button key={b.id} onClick={()=>{setBarberoSel(b.nombre); setServicioSel(''); setHoraSel('')}} style={{padding:'12px 16px',borderRadius:14,border:barberoSel===b.nombre?'2px solid #FF1A1A':'1px solid #444',background:barberoSel===b.nombre?'#FF1A1A':'#111',color:'white',fontWeight:700}}>{b.nombre}<div style={{fontSize:11,opacity:0.8}}>{b.es_dueno?'Dueño':b.especialidad}</div></button>))}</div>
-    <div style={{textAlign:'center',marginTop:14}}><div style={{display:'inline-block',border:'1px solid #FF1A1A',borderRadius:999,padding:'8px 22px',fontSize:14,letterSpacing:'0.2em'}}>DÍA {diaSel}</div></div>
-    <div style={{display:'flex',flexWrap:'wrap',gap:8,justifyContent:'center',marginTop:12,fontFamily:'sans-serif'}}>{dias.map(d=>(<button key={d.fecha} onClick={()=>{setDiaSel(d.fecha); setHoraSel('')}} style={{padding:'8px 12px',borderRadius:999,background:diaSel===d.fecha?'#FF1A1A':'transparent',color:'white',border:'1px solid #555',fontSize:13}}>{d.etiqueta}</button>))}</div>
-    <div style={{display:'flex',gap:8,justifyContent:'center',marginTop:14,fontFamily:'sans-serif'}}><button onClick={()=>setTipo('Adulto')} style={{padding:'10px 20px',borderRadius:999,background:tipo==='Adulto'?'#FF1A1A':'transparent',color:'white',border:'1px solid #FF1A1A',fontWeight:700}}>ADULTO</button><button onClick={()=>setTipo('Niño')} style={{padding:'10px 20px',borderRadius:999,background:tipo==='Niño'?'#FF1A1A':'transparent',color:'white',border:'1px solid #FF1A1A',fontWeight:700}}>NIÑO</button></div>
-    <h2 style={{fontSize:12,letterSpacing:3,textAlign:'center',marginTop:18,opacity:0.8,fontFamily:'sans-serif'}}>¿QUÉ TE HACES?</h2>
-    <div style={{display:'flex',flexWrap:'wrap',gap:8,justifyContent:'center',fontFamily:'sans-serif'}}>{serviciosDe(barberoSel).map(s=>(<button key={s.id} onClick={()=>setServicioSel(s.nombre)} style={{padding:'10px 14px',borderRadius:999,border:servicioSel===s.nombre?'1px solid #FF1A1A':'1px solid #444',background:servicioSel===s.nombre?'#FF1A1A':'#111',color:'white',fontSize:13}}>{s.nombre} - ${tipo==='Adulto'?s.precio_adulto:s.precio_nino}</button>))}{serviciosDe(barberoSel).length===0 && <p style={{opacity:0.7,fontSize:13}}>Este barbero aún no agregó servicios.</p>}</div>
-    <div style={{marginTop:22,padding:'0 6px'}}>{horas.length===0 && <p style={{textAlign:'center',fontFamily:'sans-serif'}}>{barberoSel} no trabaja este día, elige otro día u otro barbero.</p>}{horas.map(h=>{ const nom=nombreOcupado(barberoSel,diaSel,h); const ocup=!!nom; const sel=horaSel===h; return (<button key={h} disabled={ocup} onClick={()=>{setHoraSel(h); setMostrarForm(true)}} style={{display:'flex',alignItems:'center',gap:12,width:'100%',padding:'13px 2px',background:sel?'#2a0000':'transparent',color:'white',border:'none',borderBottom:'1px solid #3a3a3a',textAlign:'left',cursor:ocup?'not-allowed':'pointer'}}><span style={{fontSize:21,minWidth:88}}>{h} PM</span><span style={{height:1,background:'#FF1A1A',flex:1}}/><span style={{fontSize:ocup?26:16,fontStyle:ocup?'italic':'normal',minWidth:88,textAlign:'center'}}>{ocup?nom:(sel?'✓ Elegida':'Libre')}</span></button>) })}</div>
-    {mostrarForm && !nombreOcupado(barberoSel,diaSel,horaSel) && (<div style={{marginTop:20,background:'#111',border:'1px solid #333',borderRadius:16,padding:16,fontFamily:'sans-serif'}}><p style={{textAlign:'center',margin:'0 0 12px',fontSize:14}}>Vas a agendar: {barberoSel} - {tipo} - {servicioSel} - ${precioMostrado} - {diaSel} - {horaSel} PM</p><input value={nombre} onChange={e=>setNombre(e.target.value)} placeholder="Tu nombre" style={{width:'100%',padding:12,borderRadius:10,background:'#1a1a1a',color:'white',border:'1px solid #333',marginBottom:10,boxSizing:'border-box'}}/><input value={whatsapp} onChange={e=>setWhatsapp(e.target.value)} placeholder="Tu WhatsApp" style={{width:'100%',padding:12,borderRadius:10,background:'#1a1a1a',color:'white',border:'1px solid #333',marginBottom:12,boxSizing:'border-box'}}/><button onClick={solicitar} style={{width:'100%',padding:14,borderRadius:999,background:'#FF1A1A',color:'white',fontWeight:800,fontSize:15,border:'none'}}>Solicitar Cita</button></div>)}
-  </div>)}
-  {modoBarbero && !logueado && (<div style={{maxWidth:400,margin:'30px auto',textAlign:'center',fontFamily:'sans-serif'}}><h2>¿Quién eres?</h2><div style={{display:'flex',gap:8,justifyContent:'center',flexWrap:'wrap'}}>{barberos.map(b=>(<button key={b.id} onClick={()=>setLoginBarbero(b.nombre)} style={{padding:'12px 16px',borderRadius:12,border:loginBarbero===b.nombre?'2px solid #FF1A1A':'1px solid #444',background:loginBarbero===b.nombre?'#FF1A1A':'#222',color:'white',fontWeight:700}}>{b.nombre}</button>))}</div><input value={pinInput} onChange={e=>setPinInput(e.target.value)} placeholder="Contraseña" type="password" style={{width:'100%',padding:12,borderRadius:10,background:'#1a1a1a',color:'white',border:'1px solid #333',margin:'14px 0 10px',boxSizing:'border-box'}}/><button onClick={entrar} style={{width:'100%',padding:12,borderRadius:999,background:'#FF1A1A',color:'white',fontWeight:800,border:'none'}}>Entrar</button><p style={{fontSize:12,opacity:0.6}}>Jorge 1234, Issac 2222, Solís 3333 - cada uno la puede cambiar</p><button onClick={()=>setModoBarbero(false)} style={{marginTop:10,background:'transparent',color:'white',border:'1px solid #555',padding:'8px 14px',borderRadius:999}}>Volver a agendar</button></div>)}
-  {modoBarbero && logueado && (<div style={{marginTop:20,fontFamily:'sans-serif'}}><h2>Hola, {logueado.nombre} {logueado.es_dueno?'- Dueño':''}</h2><div style={{display:'flex',gap:8,flexWrap:'wrap'}}><button onClick={()=>setTab('citas')} style={{padding:10,borderRadius:999,background:tab==='citas'?'#FF1A1A':'#222',color:'white',border:'1px solid #444'}}>Mis Citas</button><button onClick={()=>setTab('servicios')} style={{padding:10,borderRadius:999,background:tab==='servicios'?'#FF1A1A':'#222',color:'white',border:'1px solid #444'}}>Mis Servicios</button><button onClick={()=>setTab('horarios')} style={{padding:10,borderRadius:999,background:tab==='horarios'?'#FF1A1A':'#222',color:'white',border:'1px solid #444'}}>Mis Horarios</button><button onClick={()=>setTab('pin')} style={{padding:10,borderRadius:999,background:tab==='pin'?'#FF1A1A':'#222',color:'white',border:'1px solid #444'}}>Mi Contraseña</button>{logueado.es_dueno && <button onClick={()=>setTab('barberos')} style={{padding:10,borderRadius:999,background:tab==='barberos'?'#FF1A1A':'#222',color:'white',border:'1px solid #444'}}>Barberos</button>}</div>
-  {tab==='citas' && (<div style={{marginTop:14}}><button onClick={borrarTodasCitas} style={{padding:'8px 12px',borderRadius:999,background:'#222',color:'white',border:'1px solid #444',marginBottom:10}}>Borrar todas las citas de prueba</button>{citasVisibles.length===0?<p>Aún no hay citas.</p>:citasVisibles.map(c=>(<div key={c.id} style={{background:'#1a1a1a',padding:12,borderRadius:10,marginBottom:8}}><div>{c.barbero} - {c.fecha} {c.hora} - {c.servicio} - {c.tipo} - {c.nombre} - {c.whatsapp} - {c.estado}</div><div style={{display:'flex',gap:8,marginTop:8}}><button onClick={()=>aprobar(c.id)} style={{padding:'6px 12px',borderRadius:8,background:'green',color:'white',border:'none'}}>Aprobar</button><button onClick={()=>rechazar(c)} style={{padding:'6px 12px',borderRadius:8,background:'#a00',color:'white',border:'none'}}>Rechazar</button></div></div>))}</div>)}
-  {tab==='servicios' && (<div style={{marginTop:14}}><h3>Mis Servicios - se guarda al instante</h3>{(logueado.es_dueno?barberos.map(b=>b.nombre):[logueado.nombre]).map(bn=>(<div key={bn}><h4>{bn}</h4>{servicios.filter(s=>s.barbero===bn).map(s=>(<div key={s.id} style={{background:'#1a1a1a',padding:12,borderRadius:10,marginBottom:8,display:'flex',gap:8,alignItems:'center',flexWrap:'wrap'}}><input defaultValue={s.nombre} onBlur={e=>cambiarServicio(s.id,'nombre',e.target.value)} style={{flex:1,padding:8,borderRadius:8,background:'#222',color:'white',border:'1px solid #333'}}/><span>Adulto $</span><input defaultValue={s.precio_adulto} type="number" onBlur={e=>cambiarServicio(s.id,'precio_adulto',parseInt(e.target.value)||0)} style={{width:70,padding:8,borderRadius:8,background:'#222',color:'white',border:'1px solid #333'}}/><span>Niño $</span><input defaultValue={s.precio_nino} type="number" onBlur={e=>cambiarServicio(s.id,'precio_nino',parseInt(e.target.value)||0)} style={{width:70,padding:8,borderRadius:8,background:'#222',color:'white',border:'1px solid #333'}}/><button onClick={()=>borrarServicio(s.id)} style={{padding:'6px 10px',borderRadius:8,background:'#a00',color:'white',border:'none'}}>Borrar</button></div>))}<button onClick={()=>vaciarServicios(bn)} style={{padding:'6px 10px',borderRadius:8,background:'#222',color:'white',border:'1px solid #444',marginBottom:10}}>Vaciar todo de {bn}</button><div style={{display:'flex',gap:6,flexWrap:'wrap',marginBottom:16}}><input value={nuevoServicio.nombre} onChange={e=>setNuevoServicio({...nuevoServicio,nombre:e.target.value})} placeholder="Nombre nuevo servicio" style={{flex:1,padding:10,borderRadius:8,background:'#222',color:'white',border:'1px solid #333'}}/><input value={nuevoServicio.adulto} onChange={e=>setNuevoServicio({...nuevoServicio,adulto:e.target.value})} placeholder="Precio adulto" type="number" style={{width:100,padding:10,borderRadius:8,background:'#222',color:'white',border:'1px solid #333'}}/><input value={nuevoServicio.nino} onChange={e=>setNuevoServicio({...nuevoServicio,nino:e.target.value})} placeholder="Precio niño" type="number" style={{width:100,padding:10,borderRadius:8,background:'#222',color:'white',border:'1px solid #333'}}/><button onClick={()=>agregarServicio(bn)} style={{padding:'10px 14px',borderRadius:999,background:'#FF1A1A',color:'white',border:'none',fontWeight:700}}>+ Agregar a {bn}</button></div></div>))}</div>)}
-  {tab==='horarios' && (<div style={{marginTop:14}}><h3>Mis Horarios - por día</h3>{(logueado.es_dueno?barberos.map(b=>b.nombre):[logueado.nombre]).map(bn=>(<div key={bn}><h4>{bn}</h4>{horarios.filter(h=>h.barbero===bn).map(h=>(<div key={h.id} style={{background:'#1a1a1a',padding:10,borderRadius:10,marginBottom:8,display:'flex',gap:8,alignItems:'center',flexWrap:'wrap'}}><span style={{minWidth:90}}>{h.dia}</span><label style={{display:'flex',gap:6,alignItems:'center'}}><input type="checkbox" checked={h.trabaja} onChange={e=>cambiarHorario(h.id,'trabaja',e.target.checked)}/>Trabaja</label><input defaultValue={h.hora_inicio} onBlur={e=>cambiarHorario(h.id,'hora_inicio',e.target.value)} style={{width:90,padding:8,borderRadius:8,background:'#222',color:'white',border:'1px solid #333'}}/><input defaultValue={h.hora_fin} onBlur={e=>cambiarHorario(h.id,'hora_fin',e.target.value)} style={{width:90,padding:8,borderRadius:8,background:'#222',color:'white',border:'1px solid #333'}}/><span>cada</span><input defaultValue={h.intervalo_min} type="number" onBlur={e=>cambiarHorario(h.id,'intervalo_min',parseInt(e.target.value)||40)} style={{width:60,padding:8,borderRadius:8,background:'#222',color:'white',border:'1px solid #333'}}/><span>min</span></div>))}</div>))}</div>)}
-  {tab==='pin' && (<div style={{marginTop:14}}><h3>Mi Contraseña</h3><input value={nuevoPin} onChange={e=>setNuevoPin(e.target.value)} placeholder="Nueva contraseña" style={{width:'100%',padding:10,borderRadius:8,background:'#222',color:'white',border:'1px solid #333',marginBottom:10,boxSizing:'border-box'}}/><button onClick={cambiarMiPin} style={{padding:'10px 16px',borderRadius:999,background:'#FF1A1A',color:'white',border:'none',fontWeight:700}}>Guardar Contraseña</button></div>)}
-  {tab==='barberos' && logueado.es_dueno && (<div style={{marginTop:14}}><h3>Barberos - solo Jorge</h3>{barberos.map(b=>(<div key={b.id} style={{background:'#1a1a1a',padding:12,borderRadius:10,marginBottom:8,display:'flex',gap:8,alignItems:'center',flexWrap:'wrap'}}><input defaultValue={b.nombre} onBlur={e=>cambiarBarbero(b.id,'nombre',e.target.value)} style={{flex:1,padding:8,borderRadius:8,background:'#222',color:'white',border:'1px solid #333'}}/><input defaultValue={b.especialidad} onBlur={e=>cambiarBarbero(b.id,'especialidad',e.target.value)} style={{flex:1,padding:8,borderRadius:8,background:'#222',color:'white',border:'1px solid #333'}}/><input defaultValue={b.pin} onBlur={e=>cambiarBarbero(b.id,'pin',e.target.value)} style={{width:90,padding:8,borderRadius:8,background:'#222',color:'white',border:'1px solid #333'}}/><button onClick={()=>borrarBarbero(b.id)} style={{padding:'6px 10px',borderRadius:8,background:'#a00',color:'white',border:'none'}}>Borrar</button></div>))}<h4>Agregar barbero</h4><div style={{display:'flex',gap:6,flexWrap:'wrap'}}><input value={nuevoBarbero.nombre} onChange={e=>setNuevoBarbero({...nuevoBarbero,nombre:e.target.value})} placeholder="Nombre" style={{flex:1,padding:10,borderRadius:8,background:'#222',color:'white',border:'1px solid #333'}}/><input value={nuevoBarbero.especialidad} onChange={e=>setNuevoBarbero({...nuevoBarbero,especialidad:e.target.value})} placeholder="Especialidad" style={{flex:1,padding:10,borderRadius:8,background:'#222',color:'white',border:'1px solid #333'}}/><input value={nuevoBarbero.pin} onChange={e=>setNuevoBarbero({...nuevoBarbero,pin:e.target.value})} placeholder="PIN" style={{width:90,padding:10,borderRadius:8,background:'#222',color:'white',border:'1px solid #333'}}/><button onClick={agregarBarbero} style={{padding:'10px 14px',borderRadius:999,background:'#FF1A1A',color:'white',border:'none',fontWeight:700}}>+ Agregar Barbero</button></div></div>)}
-  <button onClick={()=>{setModoBarbero(false); setLogueado(null)}} style={{marginTop:16,background:'transparent',color:'white',border:'1px solid #555',padding:'8px 14px',borderRadius:999}}>Volver a agendar</button></div>)}
-  <div style={{textAlign:'center',marginTop:24,opacity:0.5,fontSize:12,letterSpacing:3}}>✦ BARBERÍA ROMA ✦</div>
-  {!modoBarbero && <div style={{textAlign:'center',marginTop:14}}><button onClick={()=>setModoBarbero(true)} style={{background:'transparent',color:'#777',border:'none',fontSize:11}}>Acceso Barbero</button></div>}
-  </div></div>)
+"use client";
+import { useEffect, useState } from "react";
+import { createClient } from "@supabase/supabase-js";
+
+const supabase = createClient(
+  process.env.NEXT_PUBLIC_SUPABASE_URL as string,
+  (process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) as string
+);
+
+// --- ARREGLOS JORGE ---
+const MESES = ["Ene","Feb","Mar","Abr","May","Jun","Jul","Ago","Sep","Oct","Nov","Dic"];
+const DIAS_SEM = ["Dom","Lun","Mar","Mié","Jue","Vie","Sáb"];
+function formatoHora12(hora24: string) {
+  if (!hora24) return "";
+  const [h, m] = hora24.split(":").map(Number);
+  const ampm = h < 12 ? "AM" : "PM";
+  const h12 = h % 12 || 12;
+  return `${h12}:${String(m).padStart(2,"0")} ${ampm}`;
+}
+function formatoFechaCorta(fechaISO: string) {
+  const [y, mo, d] = fechaISO.split("-").map(Number);
+  return `${String(d).padStart(2,"0")}-${MESES[mo-1]}`;
+}
+function esHoraComida(barbero: string, hora: string) {
+  const [h, m] = hora.split(":").map(Number);
+  const minutos = h*60 + m;
+  const nombre = (barbero || "").toLowerCase();
+  if (nombre.includes("jorge")) {
+    return minutos >= 15*60 && minutos < 16*60+40;
+  }
+  return minutos >= 15*60 && minutos < 16*60;
+}
+function proximosDias(n: number) {
+  const arr: any[] = [];
+  for (let i=0;i<n;i++) {
+    const f = new Date(); f.setDate(f.getDate()+i);
+    const iso = f.getFullYear()+"-"+String(f.getMonth()+1).padStart(2,"0")+"-"+String(f.getDate()).padStart(2,"0");
+    arr.push({ iso, etiqueta: formatoFechaCorta(iso), diaSem: DIAS_SEM[f.getDay()] });
+  }
+  return arr;
+}
+function generarHoras() {
+  const horas: string[] = [];
+  for (let h=10; h<=21; h++) {
+    for (let m=0; m<60; m+=40) {
+      if (h===21 && m>0) continue;
+      horas.push(`${String(h).padStart(2,"0")}:${String(m).padStart(2,"0")}`);
+    }
+  }
+  return horas;
+}
+
+export default function Page() {
+  const [servicios, setServicios] = useState<any[]>([]);
+  const [barberos, setBarberos] = useState<any[]>([]);
+  const [citas, setCitas] = useState<any[]>([]);
+  const [horarios, setHorarios] = useState<any[]>([]);
+  const [barbero, setBarbero] = useState("Jorge");
+  const [servicioId, setServicioId] = useState<number | null>(null);
+  const [fecha, setFecha] = useState(new Date().toISOString().slice(0,10));
+  const [hora, setHora] = useState("");
+  const [nombre, setNombre] = useState("");
+  const [telefono, setTelefono] = useState("");
+  const [msg, setMsg] = useState("");
+  const [vista, setVista] = useState<"cliente"|"admin">("cliente");
+  const [pin, setPin] = useState("");
+  const [barberoLogueado, setBarberoLogueado] = useState<any>(null);
+  const [nuevoServicio, setNuevoServicio] = useState({ nombre:"", precio_adulto:"", precio_nino:"", duracion_min:"40" });
+  const [horaBloquear, setHoraBloquear] = useState("");
+
+  const cargar = async () => {
+    const s = await supabase.from("servicios").select("*").eq("activo", true).order("id");
+    if (s.data) { setServicios(s.data); if (s.data.length>0 && !servicioId) setServicioId(s.data[0].id); }
+    const b = await supabase.from("barberos").select("*").order("id");
+    if (b.data && b.data.length>0) setBarberos(b.data);
+    else setBarberos([{nombre:"Jorge",pin:"1234"},{nombre:"Issac",pin:"2222"},{nombre:"Solís",pin:"3333"}]);
+    const c = await supabase.from("citas").select("*").order("id", {ascending:false});
+    if (c.data) setCitas(c.data);
+    const h = await supabase.from("horarios").select("*").order("id");
+    if (h.data) setHorarios(h.data);
+  };
+  useEffect(()=>{ cargar(); },[]);
+
+  const dias = ["Domingo","Lunes","Martes","Miércoles","Jueves","Viernes","Sábado"];
+  const diaNombre = dias[new Date(fecha+"T12:00:00").getDay()];
+  const horasOcupadas = citas.filter((x:any)=>x.barbero===barbero && x.fecha===fecha && x.estado!=="cancelada").map((x:any)=>x.hora);
+  const todasHoras = generarHoras();
+  const horasDisponibles = todasHoras.filter((h)=> !horasOcupadas.includes(h) && !esHoraComida(barbero, h));
+
+  const agendar = async () => {
+    if (!servicioId || !nombre || !telefono || !hora) { setMsg("Llena nombre, teléfono, servicio, fecha y hora"); return; }
+    const servicio = servicios.find((x:any)=>x.id===servicioId);
+    const { error } = await supabase.from("citas").insert([{ barbero, servicio: servicio?.nombre, cliente_nombre: nombre, telefono, fecha, hora, estado: "pendiente" }]);
+    if (error) setMsg("Error: "+error.message);
+    else { setMsg(`✅ Cita agendada con ${barbero}, ${servicio?.nombre} el ${formatoFechaCorta(fecha)} a las ${formatoHora12(hora)}`); setNombre(""); setTelefono(""); setHora(""); cargar(); }
+  };
+
+  const login = () => {
+    const encontrado = barberos.find((b:any)=>b.pin===pin);
+    if (encontrado) { setBarberoLogueado(encontrado); setPin(""); setMsg(""); }
+    else setMsg("PIN incorrecto");
+  };
+  const cambiarEstado = async (id:number, estado:string) => {
+    await supabase.from("citas").update({ estado }).eq("id", id); cargar();
+  };
+  const agregarServicio = async () => {
+    if (!nuevoServicio.nombre || !nuevoServicio.precio_adulto) { setMsg("Pon nombre y precio adulto"); return; }
+    await supabase.from("servicios").insert([{ nombre: nuevoServicio.nombre, precio_adulto: Number(nuevoServicio.precio_adulto), precio_nino: Number(nuevoServicio.precio_nino||0), duracion_min: Number(nuevoServicio.duracion_min||40), barbero, activo: true }]);
+    setNuevoServicio({ nombre:"", precio_adulto:"", precio_nino:"", duracion_min:"40" }); cargar();
+  };
+  const eliminarServicio = async (id:number) => {
+    await supabase.from("servicios").update({ activo: false }).eq("id", id); cargar();
+  };
+  const bloquearHora = async () => {
+    if (!horaBloquear) return;
+    await supabase.from("citas").insert([{ barbero, servicio: "BLOQUEO", cliente_nombre: "Bloqueado", telefono: "", fecha, hora: horaBloquear, estado: "bloqueada" }]);
+    setHoraBloquear(""); cargar();
+  };
+
+  const citasBarbero = barberoLogueado ? citas.filter((c:any)=>c.barbero===barberoLogueado.nombre) : [];
+
+  return (
+    <div style={{maxWidth:520,margin:"0 auto",padding:16,fontFamily:"sans-serif",background:"#0b0b0b",color:"white",minHeight:"100vh"}}>
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
+        <h1 style={{fontSize:26,fontWeight:900}}>BARBERÍA ROMA</h1>
+        <button onClick={()=>setVista(vista==="cliente"?"admin":"cliente")} style={{padding:"8px 12px",borderRadius:10,background:"#d4af37",color:"black",fontWeight:800,border:"none"}}>{vista==="cliente"?"Soy Barbero":"Soy Cliente"}</button>
+      </div>
+      <p style={{opacity:0.7,marginTop:-8}}>Agenda tu corte con estilo</p>
+
+      {vista==="cliente" && (
+        <>
+          <h2 style={{marginTop:16}}>1. Elige barbero</h2>
+          <div style={{display:"flex",gap:8}}>
+            {barberos.map((b:any)=>(
+              <button key={b.nombre} onClick={()=>{setBarbero(b.nombre); setHora("");}} style={{flex:1,padding:12,borderRadius:12,border: barbero===b.nombre?"2px solid #d4af37":"1px solid #333",background: barbero===b.nombre?"#d4af37":"#1a1a1a",color: barbero===b.nombre?"black":"white",fontWeight:800}}>{b.nombre}</button>
+            ))}
+          </div>
+
+          <h2 style={{marginTop:20}}>2. Elige servicio</h2>
+          {servicios.length===0 ? <p>Aún no hay servicios</p> : servicios.map((s:any)=>(
+            <button key={s.id} onClick={()=>setServicioId(s.id)} style={{display:"block",width:"100%",textAlign:"left",padding:12,marginBottom:8,borderRadius:12,border: servicioId===s.id?"2px solid #d4af37":"1px solid #333",background:"#1a1a1a",color:"white"}}>
+              <b>{s.nombre}</b> — Adulto ${s.precio_adulto} / Niño ${s.precio_nino} — {s.duracion_min} min
+            </button>
+          ))}
+
+          <h2 style={{marginTop:20}}>3. Elige día</h2>
+          <p style={{opacity:0.7,fontSize:13}}>Puedes agendar hasta 30 días, incluyendo 24-Dic y 31-Dic</p>
+          <div style={{display:"flex",gap:8,overflowX:"auto",paddingBottom:8}}>
+            {proximosDias(30).map((d:any)=>(
+              <button key={d.iso} onClick={()=>{setFecha(d.iso); setHora("");}} style={{minWidth:72,padding:"10px 6px",borderRadius:12,border: fecha===d.iso?"2px solid #d4af37":"1px solid #333",background: fecha===d.iso?"#d4af37":"#1a1a1a",color: fecha===d.iso?"black":"white",fontWeight:800}}>
+                <div style={{fontSize:11,opacity:0.8}}>{d.diaSem}</div>
+                <div>{d.etiqueta}</div>
+              </button>
+            ))}
+          </div>
+
+          <h2 style={{marginTop:12}}>4. Elige hora — {diaNombre} {formatoFechaCorta(fecha)}</h2>
+          <p style={{opacity:0.7,fontSize:13}}>{barbero} come de {barbero.toLowerCase().includes("jorge")?"3:00 PM a 4:40 PM":"3:00 PM a 4:00 PM"}, esas horas no aparecen.</p>
+          <div style={{display:"flex",flexWrap:"wrap",gap:8}}>
+            {horasDisponibles.map((h:string)=>(
+              <button key={h} onClick={()=>setHora(h)} style={{padding:"10px 12px",borderRadius:10,border: hora===h?"2px solid #d4af37":"1px solid #333",background: hora===h?"#d4af37":"#1a1a1a",color: hora===h?"black":"white",fontWeight:800}}>{formatoHora12(h)}</button>
+            ))}
+          </div>
+          {horasDisponibles.length===0 && <p>No hay horas libres ese día</p>}
+
+          <h2 style={{marginTop:20}}>5. Tus datos</h2>
+          <input value={nombre} onChange={(e)=>setNombre(e.target.value)} placeholder="Tu nombre" style={{width:"100%",padding:12,marginBottom:8,borderRadius:10,border:"1px solid #333",background:"#1a1a1a",color:"white"}} />
+          <input value={telefono} onChange={(e)=>setTelefono(e.target.value)} placeholder="Tu WhatsApp" style={{width:"100%",padding:12,marginBottom:8,borderRadius:10,border:"1px solid #333",background:"#1a1a1a",color:"white"}} />
+          <button onClick={agendar} style={{width:"100%",padding:14,borderRadius:12,background:"#d4af37",color:"black",fontWeight:900,border:"none"}}>Agendar cita</button>
+          {msg && <p style={{marginTop:12}}>{msg}</p>}
+        </>
+      )}
+
+      {vista==="admin" && !barberoLogueado && (
+        <>
+          <h2 style={{marginTop:20}}>Entrar como barbero</h2>
+          <p style={{opacity:0.7}}>Jorge 1234 • Issac 2222 • Solís 3333</p>
+          <input value={pin} onChange={(e)=>setPin(e.target.value)} placeholder="PIN" inputMode="numeric" style={{width:"100%",padding:12,marginBottom:8,borderRadius:10,border:"1px solid #333",background:"#1a1a1a",color:"white"}} />
+          <button onClick={login} style={{width:"100%",padding:14,borderRadius:12,background:"#d4af37",color:"black",fontWeight:900,border:"none"}}>Entrar</button>
+          {msg && <p>{msg}</p>}
+        </>
+      )}
+
+      {vista==="admin" && barberoLogueado && (
+        <>
+          <h2 style={{marginTop:20}}>Hola, {barberoLogueado.nombre} 👋</h2>
+          <button onClick={()=>setBarberoLogueado(null)} style={{padding:"8px 12px",borderRadius:10,background:"#333",color:"white",border:"none"}}>Salir</button>
+          <h3 style={{marginTop:16}}>Mis citas</h3>
+          {citasBarbero.length===0 ? <p>No tienes citas</p> : citasBarbero.map((c:any)=>(
+            <div key={c.id} style={{padding:12,marginBottom:8,borderRadius:12,background:"#1a1a1a",border:"1px solid #333"}}>
+              <b>{c.cliente_nombre}</b> — {c.servicio} — {formatoFechaCorta(c.fecha)} a las {formatoHora12(c.hora)} — {c.telefono} — <b>{c.estado}</b>
+              <div style={{display:"flex",gap:6,marginTop:8}}>
+                <button onClick={()=>cambiarEstado(c.id,"aceptada")} style={{padding:"6px 10px",borderRadius:8,background:"#22c55e",color:"white",border:"none"}}>Aceptar</button>
+                <button onClick={()=>cambiarEstado(c.id,"completada")} style={{padding:"6px 10px",borderRadius:8,background:"#d4af37",color:"black",border:"none"}}>Completada</button>
+                <button onClick={()=>cambiarEstado(c.id,"cancelada")} style={{padding:"6px 10px",borderRadius:8,background:"#ef4444",color:"white",border:"none"}}>Cancelar</button>
+              </div>
+            </div>
+          ))}
+          <h3 style={{marginTop:20}}>Bloquear una hora</h3>
+          <p style={{opacity:0.7,fontSize:13}}>Para bloquear tu hora de comida u otra hora, elige día y hora.</p>
+          <div style={{display:"flex",gap:8,overflowX:"auto",paddingBottom:8}}>
+            {proximosDias(30).map((d:any)=>(
+              <button key={d.iso} onClick={()=>setFecha(d.iso)} style={{minWidth:70,padding:"8px 6px",borderRadius:10,border: fecha===d.iso?"2px solid #d4af37":"1px solid #333",background: fecha===d.iso?"#d4af37":"#1a1a1a",color: fecha===d.iso?"black":"white",fontWeight:800}}>{d.etiqueta}</button>
+            ))}
+          </div>
+          <select value={horaBloquear} onChange={(e)=>setHoraBloquear(e.target.value)} style={{width:"100%",padding:12,marginBottom:8,borderRadius:10,background:"#1a1a1a",color:"white",border:"1px solid #333"}}>
+            <option value="">Elige hora a bloquear</option>
+            {generarHoras().map((h:string)=>(<option key={h} value={h}>{formatoHora12(h)}</option>))}
+          </select>
+          <button onClick={bloquearHora} style={{width:"100%",padding:12,borderRadius:10,background:"#ef4444",color:"white",fontWeight:800,border:"none"}}>Bloquear hora</button>
+
+          <h3 style={{marginTop:20}}>Mis servicios</h3>
+          {servicios.map((s:any)=>(
+            <div key={s.id} style={{display:"flex",justifyContent:"space-between",padding:10,background:"#1a1a1a",borderRadius:10,marginBottom:6}}>
+              <span>{s.nombre} — ${s.precio_adulto}</span>
+              <button onClick={()=>eliminarServicio(s.id)} style={{background:"transparent",color:"#ef4444",border:"none"}}>Eliminar</button>
+            </div>
+          ))}
+          <input value={nuevoServicio.nombre} onChange={(e)=>setNuevoServicio({...nuevoServicio,nombre:e.target.value})} placeholder="Nombre del servicio" style={{width:"100%",padding:12,marginBottom:8,borderRadius:10,background:"#1a1a1a",color:"white",border:"1px solid #333"}} />
+          <input value={nuevoServicio.precio_adulto} onChange={(e)=>setNuevoServicio({...nuevoServicio,precio_adulto:e.target.value})} placeholder="Precio adulto" inputMode="numeric" style={{width:"100%",padding:12,marginBottom:8,borderRadius:10,background:"#1a1a1a",color:"white",border:"1px solid #333"}} />
+          <input value={nuevoServicio.precio_nino} onChange={(e)=>setNuevoServicio({...nuevoServicio,precio_nino:e.target.value})} placeholder="Precio niño" inputMode="numeric" style={{width:"100%",padding:12,marginBottom:8,borderRadius:10,background:"#1a1a1a",color:"white",border:"1px solid #333"}} />
+          <button onClick={agregarServicio} style={{width:"100%",padding:12,borderRadius:10,background:"#d4af37",color:"black",fontWeight:900,border:"none"}}>+ Agregar servicio</button>
+          {msg && <p>{msg}</p>}
+        </>
+      )}
+    </div>
+  );
 }
